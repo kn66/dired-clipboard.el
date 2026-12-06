@@ -44,13 +44,20 @@ mode in Dired buffers:
   (add-hook 'dired-mode-hook #'dired-clipboard-mode)
 #+end_src
 
-With ~use-package~:
+With ~use-package~, set ~:load-path~ to a string naming the directory
+that contains ~dired-clipboard.el~. Relative paths are resolved against
+~user-emacs-directory~.
 
 #+begin_src emacs-lisp
   (use-package dired-clipboard
     :load-path "/path/to/dired-clipboard.el"
     :hook (dired-mode . dired-clipboard-mode))
 #+end_src
+
+A bare ~(concat ...)~ form in ~:load-path~ can trigger
+~Symbol’s value as variable is void: concat~. For a checkout under
+~user-emacs-directory~, use a relative string such as
+~"local/dired-clipboard.el"~.
 
 * Usage
 
