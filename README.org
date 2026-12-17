@@ -10,7 +10,7 @@ It lets you use familiar clipboard keys in Dired:
   files are marked.
 - ~C-y~ pastes files and directories from the clipboard into the current Dired
   directory.
-- ~M-w~ and ~C-w~ keep their normal behavior while the region is active.
+- ~M-w~ and ~C-w~ keep their normal behavior when ~use-region-p~ is non-nil.
 - ~M-w~, ~C-w~ and ~C-y~ keep their normal editing behavior in WDired.
 
 The package also tries to interoperate with desktop file managers by using
@@ -34,8 +34,16 @@ native file clipboard formats where practical.
 
 * Installation
 
-Put ~dired-clipboard.el~ somewhere in your ~load-path~, then enable the minor
-mode in Dired buffers:
+Add the repository directory to your ~load-path~. If you install or update
+the package manually, keep these five files together on every platform:
+
+- ~dired-clipboard.el~
+- ~dired-clipboard-common.el~
+- ~dired-clipboard-windows.el~
+- ~dired-clipboard-macos.el~
+- ~dired-clipboard-wayland.el~
+
+Load ~dired-clipboard~ and enable the minor mode in Dired buffers:
 
 #+begin_src emacs-lisp
   (add-to-list 'load-path "/path/to/dired-clipboard.el")
@@ -65,29 +73,68 @@ In a Dired buffer:
 
 - Mark one or more files, then press ~M-w~ to copy them.
 - Mark one or more files, then press ~C-w~ to cut them.
-- Press ~M-w~ on an unmarked file to copy the file at point.
-- Press ~C-w~ on an unmarked file to cut the file at point.
+- With no marks, ~M-w~ and ~C-w~ act on the file at point.
+- Use ~C-u M-w~ or ~C-u C-w~ to act on the file at point even when other
+  files are marked.
+- Use a numeric prefix to select files by count. For example, ~C-3 M-w~
+  copies three files starting at point. A negative count selects the
+  preceding files.
 - Open another Dired directory and press ~C-y~ to copy the clipboard files
   there, or move them there after ~C-w~.
 
 When the clipboard contains files copied from a supported desktop file manager,
 ~C-y~ can paste those files into the current Dired directory.
+If Emacs cannot use the selected files, ~C-y~ skips older cuts in the
+kill ring. It can still paste a copy from the kill ring.
+
+Clipboard managers can restore an old cut after another file has taken
+the same name. On all platforms, Dired remembers the source paths of
+successful moves for the current Emacs session.
+
+- ~C-y~ skips previously moved paths in a cut. You can retry files that
+  failed to move or that you skipped at an overwrite prompt.
+- If you cut the same paths again in an external file manager, use
+  ~C-u C-y~ to include them for this paste only.
+- A new ~C-w~ in Dired lets you move the selected paths with ~C-y~ again.
+
+You can paste copies repeatedly with ~C-y~.
+
+Use ~M-x dired-clipboard-list-move-history~ to see which source paths
+~C-y~ skips for cuts. Press ~g~ to refresh the list or ~q~ to close it.
+
+~M-x dired-clipboard-clear-move-history~ asks for confirmation before
+clearing all remembered paths. It leaves files and the clipboard unchanged.
+After you clear the history, pasting an old cut can move a new file at
+the same path. Use ~C-u C-y~ if you only need to repeat one paste.
+
+By default, copying ~example.txt~ into its own directory creates
+~example copy.txt~. Cutting and pasting it there leaves the file unchanged.
+Dangling symbolic links count as existing entries. You can copy or move
+the link itself, and the default naming policy preserves an existing link
+at the destination.
 
 * Desktop Clipboard Support
 
 ~dired-clipboard~ supports these clipboard formats:
 
-- Plain newline-separated file names for Dired-to-Dired copy and paste
+- Plain text with one absolute local path per line. Dired ignores relative
+  paths, paths starting with =~=, TRAMP paths, and lines containing a NUL
+  character. Dired preserves the original paths in its own unmodified
+  kill ring entries.
 - Dired-to-Dired cut and paste through ~C-w~ and ~C-y~
-- ~text/uri-list~
+- ~text/uri-list~ with absolute file paths. Dired ignores relative paths
+  and TRAMP paths in file URIs.
 - ~x-special/gnome-copied-files~ with copy/cut operations
 - ~x-special/mate-copied-files~ with copy/cut operations
 - Windows Explorer FileDrop, through PowerShell/.NET
 - macOS Finder file URLs, through ~osascript~ and AppleScriptObjC
 
-OS/environment-specific file clipboard support is implemented as ordered
-backends.  Built-in backends are tried only when their capabilities are
-available:
+~C-y~ checks the configured backends in order. It stops at the first
+format with files Emacs can access. If a backend returns only missing
+paths, ~C-y~ tries the next backend before checking other clipboard
+formats.
+
+Built-in backends run only when their capabilities are available:
 
 - ~windows~ for Explorer FileDrop on Windows, including copy/move
   ~Preferred DropEffect~ metadata
@@ -101,10 +148,21 @@ by desktop file managers.  When ~wl-copy~ is available,
 
 * Customization
 
-- ~dired-clipboard-recursive-copies~ controls how directory copies are handled.
-- ~dired-clipboard-keep-marker~ controls the marker used for pasted files.
-- ~dired-clipboard-existing-file-policy~ controls how paste handles existing
-  destination files.
+- ~dired-clipboard-recursive-copies~ defaults to ~inherit~ and uses
+  ~dired-recursive-copies~ at paste time. Set it to ~always~ to copy
+  directories without asking, or ~nil~ to disable recursive copies.
+- ~dired-clipboard-keep-marker~ defaults to ~inherit~. At paste time, it
+  uses ~dired-keep-marker-copy~ for copies and ~dired-keep-marker-rename~
+  for moves. Set it to ~nil~ to leave files unmarked, ~t~ to keep their
+  source marks, or a character to apply a fixed mark. With ~t~, copies and moves
+  keep each file’s mark from its open Dired buffer, even across directories.
+- ~dired-clipboard-existing-file-policy~ defaults to ~rename~, which chooses
+  a unique name. Set it to ~ask~ for Dired's overwrite prompt.
+  The old value ~error~ still works like ~ask~.
+- ~dired-clipboard-allow-plain-text-cut~ defaults to ~nil~. Dired copies files
+  when plain text in the clipboard or kill ring contains a Nautilus or MATE
+  cut header. Set this option to ~t~ to move those files instead. Dired's
+  ~C-w~ and cuts in dedicated file clipboard formats still move files.
 - ~dired-clipboard-use-wl-copy~ enables or disables ~wl-copy~ integration.
 - ~dired-clipboard-wayland-target~ selects the Wayland file clipboard MIME
   target.
@@ -115,6 +173,9 @@ by desktop file managers.  When ~wl-copy~ is available,
   environment-specific backends.
 - ~dired-clipboard-powershell-program~ selects the PowerShell executable.
 - ~dired-clipboard-osascript-program~ selects the ~osascript~ executable.
+- Set ~dired-clipboard-debug~ to ~t~ to log missing tools, command failures,
+  and backend errors in ~*Messages*~. Press ~C-h e~ to view the log.
+  Error messages can include file names. Logging is off by default.
 
 * Limitations
 
