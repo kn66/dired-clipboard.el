@@ -63,10 +63,8 @@ The enabled backend order is controlled by
              (output (list (current-buffer) stderr)))
         (unwind-protect
             (let ((status
-                   (if input
-                       (apply #'call-process-region input nil
-                              executable nil output nil args)
-                     (apply #'call-process executable nil output nil args))))
+                   (apply #'call-process-region input nil
+                          executable nil output nil args)))
               (cond ((equal status 0) (buffer-string))
                     (stderr (dired-clipboard--report-process-failure
                              program status stderr))))

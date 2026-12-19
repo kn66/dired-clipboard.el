@@ -89,10 +89,8 @@ if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {
 (defun dired-clipboard--powershell-program ()
   "Return the PowerShell executable used for Windows clipboard integration."
   (or dired-clipboard-powershell-program
-      (executable-find "powershell.exe")
-      (executable-find "powershell")
-      (executable-find "pwsh.exe")
-      (executable-find "pwsh")
+      (seq-some #'executable-find
+                '("powershell.exe" "powershell" "pwsh.exe" "pwsh"))
       (dired-clipboard--debug "PowerShell not found")))
 
 (defun dired-clipboard--powershell-encoded-command (script)
