@@ -2,6 +2,7 @@
 
 ;;; Code:
 
+(require 'seq)
 (require 'subr-x)
 (require 'dired-clipboard-common)
 
@@ -49,10 +50,9 @@ KDE/LXQt and unknown desktops."
   (let ((desktop (or (getenv "XDG_CURRENT_DESKTOP")
                      (getenv "DESKTOP_SESSION")
                      "")))
-    (catch 'match
-      (dolist (name names nil)
-        (when (string-match-p (regexp-quote name) desktop)
-          (throw 'match t))))))
+    (seq-some (lambda (name)
+                (and (string-match-p (regexp-quote name) desktop) t))
+              names)))
 
 (defun dired-clipboard--wayland-target ()
   "Return the wl-copy MIME target kind for the current desktop."

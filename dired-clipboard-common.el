@@ -2,6 +2,7 @@
 
 ;;; Code:
 
+(require 'seq)
 (require 'subr-x)
 (require 'url-parse)
 (require 'url-util)
@@ -63,10 +64,8 @@ The enabled backend order is controlled by
         (unwind-protect
             (let ((status
                    (if input
-                       (with-temp-buffer
-                         (insert input)
-                         (apply #'call-process-region (point-min) (point-max)
-                                executable nil output nil args))
+                       (apply #'call-process-region input nil
+                              executable nil output nil args)
                      (apply #'call-process executable nil output nil args))))
               (cond ((equal status 0) (buffer-string))
                     (stderr (dired-clipboard--report-process-failure
@@ -120,12 +119,7 @@ The enabled backend order is controlled by
 
 (defun dired-clipboard--parse-uri-list (text)
   "Return local file names from a text/uri-list TEXT."
-  (let (files)
-    (dolist (line (dired-clipboard--lines text) (nreverse files))
-      (unless (or (string-empty-p line)
-                  (eq (aref line 0) ?#))
-        (when-let* ((file (dired-clipboard--uri-to-file line)))
-          (push file files))))))
+  (seq-keep #'dired-clipboard--uri-to-file (dired-clipboard--lines text)))
 
 (defun dired-clipboard--clipboard-content (files &optional operation)
   "Return a clipboard content plist for FILES and OPERATION."

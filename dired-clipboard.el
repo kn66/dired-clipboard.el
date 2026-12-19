@@ -139,10 +139,10 @@ Users can add entries here and include their names in
 
 (defun dired-clipboard--local-files (files)
   "Return local expanded file names from FILES."
-  (let (local-files)
-    (dolist (file files (nreverse local-files))
-      (unless (file-remote-p file)
-        (push (expand-file-name file) local-files)))))
+  (seq-keep (lambda (file)
+              (unless (file-remote-p file)
+                (expand-file-name file)))
+            files))
 
 (defun dired-clipboard--convert-clipboard-target (selection type value)
   "Convert VALUE to clipboard target TYPE."
@@ -316,10 +316,9 @@ Record the number of distinct missing paths in :missing-count if any."
 (defun dired-clipboard--copy-with-file-backends (payload)
   "Copy PAYLOAD through the first successful file clipboard backend.
 Return the backend name that claimed the clipboard."
-  (catch 'backend
-    (dolist (name dired-clipboard-file-clipboard-backends)
-      (when (dired-clipboard--call-file-clipboard-backend name 'copy payload)
-        (throw 'backend name)))))
+  (seq-find (lambda (name)
+              (dired-clipboard--call-file-clipboard-backend name 'copy payload))
+            dired-clipboard-file-clipboard-backends))
 
 (defun dired-clipboard--content-from-file-backends (&optional missing)
   "Return clipboard content from the first backend with existing paths.
