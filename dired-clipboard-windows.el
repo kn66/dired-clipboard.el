@@ -129,11 +129,10 @@ if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {
 
 (defun dired-clipboard--windows-drop-effect-from-output (output)
   "Return the Windows DROPEFFECT marker from OUTPUT, or nil."
-  (when (stringp output)
-    (catch 'effect
-      (dolist (line (dired-clipboard--lines output))
-        (when (string-match "\\`__DROPEFFECT:\\([0-9]+\\)\\'" line)
-          (throw 'effect (string-to-number (match-string 1 line))))))))
+  (seq-some (lambda (line)
+              (when (string-match "\\`__DROPEFFECT:\\([0-9]+\\)\\'" line)
+                (string-to-number (match-string 1 line))))
+            (dired-clipboard--lines output)))
 
 (defun dired-clipboard--set-windows-file-clipboard (files &optional operation)
   "Set the Windows Explorer file clipboard to FILES.

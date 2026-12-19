@@ -184,8 +184,7 @@ For PLAIN-TEXT, cut requires a file manager header and a non-nil
                          (and header dired-clipboard-allow-plain-text-cut)))
                 'cut
               'copy)
-            :files (dired-clipboard--parse-uri-list
-                    (string-join (cdr lines) "\n"))))))
+            :files (seq-keep #'dired-clipboard--uri-to-file (cdr lines))))))
 
 (defun dired-clipboard--parse-path-list (text)
   "Return local absolute file names from newline-separated TEXT."

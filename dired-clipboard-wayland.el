@@ -50,9 +50,7 @@ KDE/LXQt and unknown desktops."
   (let ((desktop (or (getenv "XDG_CURRENT_DESKTOP")
                      (getenv "DESKTOP_SESSION")
                      "")))
-    (seq-some (lambda (name)
-                (and (string-match-p (regexp-quote name) desktop) t))
-              names)))
+    (and (string-match-p (regexp-opt names) desktop) t)))
 
 (defun dired-clipboard--wayland-target ()
   "Return the wl-copy MIME target kind for the current desktop."
@@ -66,8 +64,6 @@ KDE/LXQt and unknown desktops."
         ((dired-clipboard--desktop-match-p "GNOME" "Cinnamon" "XFCE"
                                            "Budgie" "Unity" "Pantheon")
          'gnome)
-        ((dired-clipboard--desktop-match-p "KDE" "Plasma" "LXQt")
-         'uri-list)
         (t 'uri-list)))))
 
 (defun dired-clipboard--wayland-mime-and-data (copied-files-list uri-list)

@@ -120,8 +120,7 @@ placed by an external app without the marker default to `copy'."
                         dired-clipboard--macos-get-content-script)))
       (let* ((lines (dired-clipboard--lines output))
              (header (car lines))
-             (files (dired-clipboard--parse-uri-list
-                     (string-join (cdr lines) "\n")))
+             (files (seq-keep #'dired-clipboard--uri-to-file (cdr lines)))
              (operation
               (if (and (stringp header)
                        (string= header "operation:cut"))
