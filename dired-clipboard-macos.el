@@ -115,9 +115,7 @@ ignore the marker and always paste a copy."
   "Return clipboard content from the macOS Finder file clipboard.
 The returned plist carries the recorded `copy'/`cut' operation; files
 placed by an external app without the marker default to `copy'."
-  (when (and dired-clipboard-use-native-file-clipboard
-             (eq system-type 'darwin)
-             (executable-find dired-clipboard-osascript-program))
+  (when (dired-clipboard--macos-backend-available-p 'paste-content nil)
     (when-let* ((output (dired-clipboard--call-osascript
                         dired-clipboard--macos-get-content-script)))
       (let* ((lines (dired-clipboard--lines output))

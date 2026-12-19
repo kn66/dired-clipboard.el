@@ -195,8 +195,14 @@ For PLAIN-TEXT, cut requires a file manager header and a non-nil
                  (not (string-prefix-p "~" line))
                  (file-name-absolute-p line)
                  (not (file-remote-p line)))
-        (let ((path (directory-file-name (expand-file-name line))))
-          (unless (file-remote-p path)
+        (let* ((path (directory-file-name (expand-file-name line)))
+               ;; An added drive letter hides a TRAMP prefix after ../ expansion.
+               (name (if (and (eq system-type 'windows-nt)
+                              (string-prefix-p "/" line)
+                              (string-match-p "\\`[[:alpha:]]:/" path))
+                         (substring path 2)
+                       path)))
+          (unless (file-remote-p name)
             (push path files)))))))
 
 (defun dired-clipboard--selection (data-type)
