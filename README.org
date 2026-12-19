@@ -113,6 +113,12 @@ Dangling symbolic links count as existing entries. You can copy or move
 the link itself, and the default naming policy preserves an existing link
 at the destination.
 
+With ~dired-clipboard-existing-file-policy~ set to ~ask~, confirming
+an overwrite replaces the destination link itself. Its target stays
+unchanged. When merging directories, Dired skips the directory copy if
+an incoming entry would overwrite or pass through a symbolic link.
+Use ~rename~ to keep both directories.
+
 * Desktop Clipboard Support
 
 ~dired-clipboard~ supports these clipboard formats:
@@ -123,7 +129,7 @@ at the destination.
   kill ring entries.
 - Dired-to-Dired cut and paste through ~C-w~ and ~C-y~
 - ~text/uri-list~ with absolute file paths. Dired ignores relative paths
-  and TRAMP paths in file URIs.
+  and TRAMP paths, including paths that become remote after resolving ~..~.
 - ~x-special/gnome-copied-files~ with copy/cut operations
 - ~x-special/mate-copied-files~ with copy/cut operations
 - Windows Explorer FileDrop, through PowerShell/.NET
@@ -199,8 +205,9 @@ target application honors that clipboard metadata.
 
 On Windows, Emacs 30.1 can move the target directory when asked to move a
 symbolic link to it.  If a paste would move such a link, ~dired-clipboard~
-stops before moving any files.  You can still copy the link or use Emacs
-31.1 to move it.
+stops before moving any files. If ~dired-backup-overwrite~ is enabled,
+it also skips overwrites that would require renaming a directory link
+for backup. You can still copy the link or use Emacs 31.1 to move it.
 
 ** macOS
 

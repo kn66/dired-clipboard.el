@@ -89,6 +89,22 @@ The enabled backend order is controlled by
               (unless (string-prefix-p "/" path) "/")
               (url-hexify-string path dired-clipboard--file-uri-path-chars)))))
 
+(defun dired-clipboard--local-path (name)
+  "Return normalized NAME if local and absolute before and after expansion."
+  (when (and (not (string-search "\0" name))
+             (not (string-prefix-p "~" name))
+             (file-name-absolute-p name)
+             (not (file-remote-p name)))
+    (let* ((path (directory-file-name (expand-file-name name)))
+           ;; An added drive letter hides a TRAMP prefix after ../ expansion.
+           (check (if (and (eq system-type 'windows-nt)
+                           (string-prefix-p "/" name)
+                           (string-match-p "\\`[[:alpha:]]:/" path))
+                      (substring path 2)
+                    path)))
+      (unless (file-remote-p check)
+        path))))
+
 (defun dired-clipboard--uri-to-file (uri)
   "Return a local file name from file URI."
   (when (string-match-p "\\`file:" uri)
@@ -109,11 +125,7 @@ The enabled backend order is controlled by
             (setq path (concat "//" host path)))
            ((string-match-p "\\`/[[:alpha:]]:" path)
             (setq path (substring path 1)))))
-        (when (and (not (string-search "\0" path))
-                   (file-name-absolute-p path)
-                   (not (string-prefix-p "~" path))
-                   (not (file-remote-p path)))
-          (directory-file-name path))))))
+        (dired-clipboard--local-path path)))))
 
 (defun dired-clipboard--parse-uri-list (text)
   "Return local file names from a text/uri-list TEXT."

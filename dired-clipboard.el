@@ -188,21 +188,7 @@ For PLAIN-TEXT, cut requires a file manager header and a non-nil
 
 (defun dired-clipboard--parse-path-list (text)
   "Return local absolute file names from newline-separated TEXT."
-  (let (files)
-    (dolist (line (dired-clipboard--lines text) (nreverse files))
-      (when (and (not (string-search "\0" line))
-                 (not (string-prefix-p "~" line))
-                 (file-name-absolute-p line)
-                 (not (file-remote-p line)))
-        (let* ((path (directory-file-name (expand-file-name line)))
-               ;; An added drive letter hides a TRAMP prefix after ../ expansion.
-               (name (if (and (eq system-type 'windows-nt)
-                              (string-prefix-p "/" line)
-                              (string-match-p "\\`[[:alpha:]]:/" path))
-                         (substring path 2)
-                       path)))
-          (unless (file-remote-p name)
-            (push path files)))))))
+  (seq-keep #'dired-clipboard--local-path (dired-clipboard--lines text)))
 
 (defun dired-clipboard--selection (data-type)
   "Return clipboard data for DATA-TYPE, or nil if unavailable.
@@ -488,6 +474,18 @@ ARG, select that many files as in `dired-get-marked-files'."
     (signal 'file-error (list "Recursive copy declined" from)))
   'always)
 
+(defun dired-clipboard--check-merge-links (from to)
+  "Reject a merge of FROM into TO that would write through a symlink."
+  (dolist (entry (directory-files-and-attributes
+                  from nil directory-files-no-dot-files-regexp t))
+    (let* ((name (car entry))
+           (target (file-name-concat to name)))
+      (when (file-symlink-p target)
+        (signal 'file-error (list "Cannot merge over symbolic link" target)))
+      (when (and (eq t (file-attribute-type (cdr entry)))
+                 (file-directory-p target))
+        (dired-clipboard--check-merge-links (file-name-concat from name) target)))))
+
 (defun dired-clipboard--copy-with-overwrite (from to overwrite)
   "Copy FROM to TO, applying Dired's OVERWRITE decision to TO."
   (let ((directory (eq t (file-attribute-type (file-attributes from)))))
@@ -500,6 +498,8 @@ ARG, select that many files as in `dired-get-marked-files'."
           (unless overwrite
             (signal 'file-already-exists (list "File exists" to)))
           (dired-handle-overwrite to)
+          (when (file-directory-p to)
+            (dired-clipboard--check-merge-links from to))
           (let ((dired-backup-overwrite nil))
             (dired-copy-file from (file-name-directory to) overwrite)))
       (dired-copy-file from to overwrite))))
@@ -509,22 +509,29 @@ ARG, select that many files as in `dired-get-marked-files'."
 (defvar overwrite-backup-query)
 (defvar dired-overwrite-confirmed)
 
-(defun dired-clipboard--replace-dangling-link (creator from to link)
-  "Ask before replacing dangling LINK at TO using CREATOR on FROM."
-  (unless (and (dired-query 'overwrite-query "Overwrite `%s'?" to)
-               (equal link (file-symlink-p to))
-               (not (file-exists-p to)))
+(defun dired-clipboard--replace-link (creator from to link overwrite)
+  "Replace LINK at TO using CREATOR on FROM, asking if Dired skipped OVERWRITE."
+  (unless (or overwrite
+              (and (dired-query 'overwrite-query "Overwrite `%s'?" to)
+                   (equal link (file-symlink-p to))
+                   (not (file-exists-p to))))
     (signal 'file-already-exists (list "File exists" to)))
   (let ((dired-overwrite-confirmed t))
     (dired-handle-overwrite to))
   (unwind-protect
       (progn
-        (when (and (equal link (file-symlink-p to)) (not (file-exists-p to)))
+        (when (equal link (file-symlink-p to))
           (delete-file to))
-        (funcall creator from to nil)
-        (dired-remove-file to))
+        (let ((dired-backup-overwrite nil))
+          (funcall creator from to nil))
+        (unless overwrite (dired-remove-file to)))
     (unless (dired-clipboard--entry-exists-p to)
       (make-symbolic-link link to))))
+
+(defun dired-clipboard--unsafe-directory-link-rename-p ()
+  "Return non-nil if renaming a directory link can move its referent."
+  (and (eq system-type 'windows-nt)
+       (= emacs-major-version 30) (= emacs-minor-version 1)))
 
 (defun dired-clipboard--file-creator (move-p)
   "Return a Dired file creator that moves files if MOVE-P, otherwise copies."
@@ -536,9 +543,12 @@ ARG, select that many files as in `dired-get-marked-files'."
                         dired-clipboard--moved-paths))
            #'dired-clipboard--copy-with-overwrite)))
     (lambda (from to overwrite)
-      (let* ((link (and (not overwrite)
-                        (memq dired-clipboard-existing-file-policy '(ask error))
-                        (not (file-exists-p to))
+      (when (and overwrite dired-backup-overwrite
+                 (dired-clipboard--unsafe-directory-link-rename-p)
+                 (file-symlink-p to) (file-directory-p to))
+        (signal 'file-error (list "Cannot safely back up directory link" to)))
+      (let* ((link (and (memq dired-clipboard-existing-file-policy '(ask error))
+                        (if overwrite (not move-p) (not (file-exists-p to)))
                         (file-symlink-p to)))
              (dired-recursive-copies
               (if (and (not move-p) (or overwrite link)
@@ -546,7 +556,7 @@ ARG, select that many files as in `dired-get-marked-files'."
                   (dired-clipboard--confirm-recursion from)
                 dired-recursive-copies)))
         (if link
-            (dired-clipboard--replace-dangling-link creator from to link)
+            (dired-clipboard--replace-link creator from to link overwrite)
           (funcall creator from to overwrite))))))
 
 (defun dired-clipboard--single-file-paster (creator operation destination)
@@ -605,10 +615,8 @@ Use this only after intentionally cutting those paths again."
         (user-error "Already moved.  Use C-u C-y if you cut these paths again")))
     (unless files
       (user-error "Clipboard does not contain pasteable files or directories"))
-    ;; Windows Emacs 30.1 can rename the referent instead of the link.
     ;; Check the whole batch before Dired moves or backs up any entry.
-    (when (and move-p (eq system-type 'windows-nt)
-               (= emacs-major-version 30) (= emacs-minor-version 1))
+    (when (and move-p (dired-clipboard--unsafe-directory-link-rename-p))
       (dolist (file files)
         (let ((path (directory-file-name file)))
           (when (and (file-symlink-p path) (file-directory-p path)
