@@ -615,6 +615,15 @@ Use this only after intentionally cutting those paths again."
         (user-error "Already moved.  Use C-u C-y if you cut these paths again")))
     (unless files
       (user-error "Clipboard does not contain pasteable files or directories"))
+    ;; Windows Emacs 30.1 can rename the referent instead of the link.
+    ;; Check the whole batch before Dired moves or backs up any entry.
+    (when (and move-p (eq system-type 'windows-nt)
+               (= emacs-major-version 30) (= emacs-minor-version 1))
+      (dolist (file files)
+        (let ((path (directory-file-name file)))
+          (when (and (file-symlink-p path) (file-directory-p path)
+                     (not (file-equal-p (file-name-directory path) target)))
+            (user-error "Emacs 30.1 on Windows cannot safely move directory link `%s'" path)))))
     (save-excursion
       (let* ((marks (when (eq marker t)
                       (mapcar #'dired-clipboard--source-mark files)))

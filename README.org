@@ -197,6 +197,11 @@ On Windows, Explorer cut/copy state is represented with ~Preferred DropEffect~,
 so Explorer-to-Dired and Dired-to-Explorer move operations can work when the
 target application honors that clipboard metadata.
 
+On Windows, Emacs 30.1 can move the target directory when asked to move a
+symbolic link to it.  If a paste would move such a link, ~dired-clipboard~
+stops before moving any files.  You can still copy the link or use Emacs
+31.1 to move it.
+
 ** macOS
 
 On macOS the pasteboard has no source-side cut/move flag, unlike Windows

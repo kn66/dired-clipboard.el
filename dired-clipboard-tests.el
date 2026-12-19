@@ -358,6 +358,13 @@
                          payload)))
       (delete-file file))))
 
+(defun dired-clipboard-tests--symlink (target link)
+  "Create LINK to TARGET or skip the test if symlinks are unavailable."
+  (condition-case err
+      (make-symbolic-link target link)
+    ((file-already-exists file-missing) (signal (car err) (cdr err)))
+    (file-error (ert-skip (error-message-string err)))))
+
 (defmacro dired-clipboard-tests--with-file (&rest body)
   "Run BODY in Dired with a temporary file at point and a private kill ring."
   (declare (indent 0))
@@ -757,9 +764,7 @@
     (let ((link (expand-file-name "link" dir))
           (dired-copy-dereference nil)
           (dired-clipboard-keep-marker 'inherit))
-      (condition-case err
-          (make-symbolic-link file link)
-        (file-error (ert-skip (error-message-string err))))
+      (dired-clipboard-tests--symlink file link)
       (revert-buffer)
       (should (dired-goto-file link))
       (dired-mark 1)
@@ -1198,9 +1203,8 @@
 
 (ert-deftest dired-clipboard-cut-through-directory-symlink ()
   "Leave a cut file in place when its directory has a second name."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
-    (make-symbolic-link dir (expand-file-name "alias" dir))
+    (dired-clipboard-tests--symlink dir (expand-file-name "alias" dir))
     (kill-new (propertize (expand-file-name "alias/example.txt" dir)
                           'dired-clipboard-operation 'cut))
     (dired-clipboard-paste)
@@ -1209,17 +1213,16 @@
 
 (ert-deftest dired-clipboard-cut-replay-through-directory-symlink ()
   "Protect a replacement entry when a cut returns under a directory alias."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (ert-with-temp-directory source
       (let ((path (file-name-concat source "item"))
             (alias (file-name-concat dir "alias")))
-        (make-symbolic-link source alias)
+        (dired-clipboard-tests--symlink source alias)
         (write-region "first" nil path)
         (kill-new (propertize path 'dired-clipboard-operation 'cut))
         (dired-clipboard-paste)
         (should-not (file-exists-p path))
-        (make-symbolic-link file path)
+        (dired-clipboard-tests--symlink file path)
         (kill-new (propertize (file-name-concat alias "item")
                               'dired-clipboard-operation 'cut))
         (should-error (dired-clipboard-paste) :type 'user-error)
@@ -1360,10 +1363,9 @@
 
 (ert-deftest dired-clipboard-dangling-link-copy-in-place ()
   "Copy a dangling symlink without replacing the original link."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (let ((link (expand-file-name "link" dir)))
-      (make-symbolic-link "missing" link)
+      (dired-clipboard-tests--symlink "missing" link)
       (kill-new link)
       (dired-clipboard-paste)
       (should (equal (file-symlink-p link) "missing"))
@@ -1372,13 +1374,12 @@
 
 (ert-deftest dired-clipboard-dangling-link-cut-conflict ()
   "Move a dangling symlink without overwriting another dangling symlink."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (let ((source (expand-file-name "other/link" dir))
           (target (expand-file-name "link" dir)))
       (make-directory (file-name-directory source))
-      (make-symbolic-link "missing-source" source)
-      (make-symbolic-link "missing-target" target)
+      (dired-clipboard-tests--symlink "missing-source" source)
+      (dired-clipboard-tests--symlink "missing-target" target)
       (kill-new (propertize source 'dired-clipboard-operation 'cut))
       (dired-clipboard-paste)
       (should-not (file-symlink-p source))
@@ -1388,14 +1389,13 @@
 
 (ert-deftest dired-clipboard-plain-directory-symlink ()
   "A trailing slash in a plain path should preserve the directory symlink."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (let ((real (expand-file-name "real" dir))
           (link (expand-file-name "link" dir))
           (dired-copy-dereference nil)
           (dired-clipboard-recursive-copies 'always))
       (make-directory real)
-      (make-symbolic-link real link)
+      (dired-clipboard-tests--symlink real link)
       (kill-new (file-name-as-directory link))
       (dired-clipboard-paste)
       (should (equal (file-symlink-p (expand-file-name "link copy" dir)) real)))))
@@ -1413,30 +1413,40 @@
 
 (ert-deftest dired-clipboard-symlink-directory-uri ()
   "A trailing slash in a file URI should preserve the directory symlink."
-  (skip-when (eq system-type 'windows-nt))
   (dolist (operation '(copy cut))
     (dired-clipboard-tests--with-file
       (let* ((source (expand-file-name "other/link" dir))
              (target (expand-file-name "link" dir))
              (real (expand-file-name "real" dir))
-             (uri (concat (dired-clipboard--file-to-uri source) "/"))
+             (first (expand-file-name "other/first" dir))
+             (uris (concat (dired-clipboard--file-to-uri first) "\n"
+                           (dired-clipboard--file-to-uri source) "/"))
              (dired-copy-dereference nil)
              (dired-clipboard-recursive-copies 'always))
         (make-directory real)
         (make-directory (file-name-directory source))
-        (make-symbolic-link real source)
+        (write-region "first" nil first)
+        (dired-clipboard-tests--symlink real source)
         (cl-letf (((symbol-function 'gui-get-selection)
                    (lambda (_selection type)
                      (when (eq type 'x-special/gnome-copied-files)
-                       (concat (symbol-name operation) "\n" uri)))))
-          (dired-clipboard-paste))
-        (should (equal (file-symlink-p target) real))
-        (should (equal (file-symlink-p source) (and (eq operation 'copy) real)))
+                       (concat (symbol-name operation) "\n" uris)))))
+          (if (and (eq operation 'cut) (eq system-type 'windows-nt)
+                   (= emacs-major-version 30) (= emacs-minor-version 1))
+              (progn
+                (should-error (dired-clipboard-paste) :type 'user-error)
+                (should (file-exists-p first))
+                (should-not (file-exists-p (expand-file-name "first" dir)))
+                (should (equal (file-symlink-p source) real))
+                (should-not (file-exists-p target))
+                (should-not (file-symlink-p target)))
+            (dired-clipboard-paste)
+            (should (equal (file-symlink-p target) real))
+            (should (equal (file-symlink-p source) (and (eq operation 'copy) real)))))
         (should (file-directory-p real))))))
 
 (ert-deftest dired-clipboard-symlink-dangling-overwrite ()
   "Ask before replacing a dangling symlink and leave its referent alone."
-  (skip-when (eq system-type 'windows-nt))
   (dolist (operation '(copy cut))
     (dired-clipboard-tests--with-file
       (let ((source (expand-file-name "other/item" dir))
@@ -1445,7 +1455,7 @@
             (dired-backup-overwrite nil))
         (make-directory (file-name-directory source))
         (write-region "content" nil source)
-        (make-symbolic-link "missing" target)
+        (dired-clipboard-tests--symlink "missing" target)
         (kill-new (propertize source 'dired-clipboard-operation operation))
         (dolist (accept '(nil t))
           (let (queried)
@@ -1468,7 +1478,6 @@
 
 (ert-deftest dired-clipboard-symlink-dangling-backup ()
   "Keep the replaced link itself when Dired backups are enabled."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (let ((source (expand-file-name "other/item" dir))
           (target (expand-file-name "item" dir))
@@ -1478,7 +1487,7 @@
           (version-control 'never)
           (dired-clipboard-recursive-copies 'always))
       (make-directory source t)
-      (make-symbolic-link "missing" target)
+      (dired-clipboard-tests--symlink "missing" target)
       (kill-new source)
       (cl-letf (((symbol-function 'read-char-choice) (lambda (&rest _) ?y)))
         (dired-clipboard-paste))
@@ -1487,7 +1496,6 @@
 
 (ert-deftest dired-clipboard-symlink-dangling-copy-failure ()
   "Keep the destination link if the source disappears during confirmation."
-  (skip-when (eq system-type 'windows-nt))
   (dired-clipboard-tests--with-file
     (let ((source (expand-file-name "other/item" dir))
           (target (expand-file-name "item" dir))
@@ -1495,13 +1503,23 @@
           (dired-backup-overwrite nil))
       (make-directory (file-name-directory source))
       (write-region "content" nil source)
-      (make-symbolic-link "missing" target)
+      (dired-clipboard-tests--symlink "missing" target)
       (kill-new source)
       (cl-letf (((symbol-function 'read-char-choice)
                  (lambda (&rest _) (delete-file source) ?y)))
         (dired-clipboard-paste))
       (should-not (file-exists-p source))
       (should (equal (file-symlink-p target) "missing")))))
+
+(ert-deftest dired-clipboard-newline-kill-roundtrip ()
+  "Keep a path containing a newline intact without creating the file."
+  (dired-clipboard-tests--with-file
+    (let ((source (expand-file-name "two\nlines.txt" dir)))
+      (cl-letf (((symbol-function 'dired-get-marked-files)
+                 (lambda (&rest _) (list source))))
+        (dired-clipboard-copy))
+      (should (equal (dired-clipboard--path-list-content (current-kill 0))
+                     (list :operation 'copy :files (list source)))))))
 
 (ert-deftest dired-clipboard-newline-filename-kill-ring ()
   "Preserve newlines inside a file name through the kill ring."
