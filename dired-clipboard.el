@@ -256,21 +256,16 @@ Record the number of distinct missing paths in :missing-count if any."
             ;; Nautilus rejects empty lines in this MIME payload.
             (concat operation-name "\n"
                     (string-join local-uris "\n"))))
-         (selection (copy-sequence text)))
-    (add-text-properties
-     0 (length text)
-     `(dired-clipboard-operation ,operation dired-clipboard-files ,files)
-     text)
-    (when local-uris
-      (add-text-properties
-       0 (length selection)
-       `(text/uri-list ,uri-list
-                       x-special/gnome-copied-files ,copied-files-list
-                       x-special/mate-copied-files ,copied-files-list)
-       selection))
+         (selection
+          (if local-uris
+              (propertize text 'text/uri-list uri-list
+                          'x-special/gnome-copied-files copied-files-list
+                          'x-special/mate-copied-files copied-files-list)
+            text)))
     (list :operation operation
           :files files
-          :text text
+          :text (propertize text 'dired-clipboard-operation operation
+                            'dired-clipboard-files files)
           :local-files local-files
           :local-uris local-uris
           :uri-list uri-list
@@ -278,13 +273,9 @@ Record the number of distinct missing paths in :missing-count if any."
           :gnome-list copied-files-list
           :selection selection)))
 
-(defun dired-clipboard--file-clipboard-backend-definition (name)
-  "Return the file clipboard backend definition for NAME."
-  (assq name dired-clipboard-file-clipboard-backend-alist))
-
 (defun dired-clipboard--file-clipboard-backend-handler (definition operation)
   "Return DEFINITION's handler for OPERATION."
-  (let ((handler (plist-get (cdr definition)
+  (let ((handler (plist-get definition
                             (pcase operation
                               ('copy :copy)
                               ('paste-content :paste-content)
@@ -294,7 +285,7 @@ Record the number of distinct missing paths in :missing-count if any."
 (defun dired-clipboard--file-clipboard-backend-available-p
     (definition operation payload)
   "Return non-nil if DEFINITION can handle OPERATION with PAYLOAD."
-  (let ((predicate (plist-get (cdr definition) :available)))
+  (let ((predicate (plist-get definition :available)))
     (if predicate
         (and (functionp predicate)
              (funcall predicate operation payload))
@@ -304,7 +295,7 @@ Record the number of distinct missing paths in :missing-count if any."
     (name operation &optional payload)
   "Call file clipboard backend NAME for OPERATION with optional PAYLOAD."
   (when-let* ((definition
-               (dired-clipboard--file-clipboard-backend-definition name))
+               (alist-get name dired-clipboard-file-clipboard-backend-alist))
               (handler
                (dired-clipboard--file-clipboard-backend-handler
                 definition operation)))

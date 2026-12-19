@@ -79,13 +79,12 @@ if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {
 
 (defun dired-clipboard--decode-base64-lines (text)
   "Return newline-separated base64 UTF-8 TEXT as strings."
-  (let (strings)
-    (dolist (line (dired-clipboard--lines text) (nreverse strings))
-      (when (and (zerop (% (length line) 4))
-                 (string-match-p "\\`[[:alnum:]+/=]+\\'" line))
-        (when-let* ((string (ignore-errors
-                             (dired-clipboard--base64-decode-utf8 line))))
-          (push string strings))))))
+  (seq-keep
+   (lambda (line)
+     (when (and (zerop (% (length line) 4))
+                (string-match-p "\\`[[:alnum:]+/=]+\\'" line))
+       (ignore-errors (dired-clipboard--base64-decode-utf8 line))))
+   (dired-clipboard--lines text)))
 
 (defun dired-clipboard--powershell-program ()
   "Return the PowerShell executable used for Windows clipboard integration."
