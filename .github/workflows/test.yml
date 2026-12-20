@@ -32,9 +32,13 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         if: runner.os != 'Windows'
+        env:
+          # Keep nixbld users below Ubuntu's SYS_UID_MAX (999).
+          NIX_FIRST_BUILD_UID: ${{ runner.os == 'Linux' && '700' || '' }}
         with:
-          # Avoid creating nixbld users on Linux. macOS requires the daemon.
-          install_options: ${{ runner.os == 'Linux' && '--no-daemon' || '' }}
+          extra_nix_config: |
+            ${{ runner.os == 'Linux' && 'sandbox = true' || '' }}
+            ${{ runner.os == 'Linux' && 'sandbox-fallback = false' || '' }}
       - name: Set up Emacs with Nix
         if: runner.os != 'Windows'
         env:
