@@ -1140,6 +1140,37 @@
                     (should-not (file-exists-p (make-backup-file-name copy))))))
             (kill-buffer)))))))
 
+(ert-deftest dired-clipboard-dangling-link-shares-overwrite-answers ()
+  "Share overwrite and backup answers from a dangling link across marks."
+  (dired-clipboard-tests--with-file
+    (ert-with-temp-directory target
+      (let ((dired-clipboard-existing-file-policy 'ask)
+            (dired-clipboard-keep-marker t)
+            (backup-directory-alist nil)
+            (version-control 'never)
+            (second (file-name-concat dir "second"))
+            (link (file-name-concat target "example.txt"))
+            (other (file-name-concat target "second"))
+            (answers '(?! ?!)))
+        (dired-mark 1)
+        (write-region "new" nil second)
+        (dired-clipboard-tests--symlink "missing" link)
+        (write-region "old" nil other)
+        (kill-new (concat file "\n" second))
+        (with-current-buffer (dired-noselect target)
+          (unwind-protect
+              (cl-letf (((symbol-function 'read-char-choice)
+                         (lambda (&rest _) (should answers) (pop answers))))
+                (setq-local dired-backup-overwrite t)
+                (dired-clipboard-paste)
+                (should-not answers)
+                (should (equal (file-symlink-p (make-backup-file-name link))
+                               "missing"))
+                (should (file-regular-p link))
+                (should (file-regular-p (make-backup-file-name other)))
+                (should (file-regular-p other)))
+            (kill-buffer)))))))
+
 (ert-deftest dired-clipboard-paste-mark-in-inserted-subdir ()
   "Keep the mark when pasting into an inserted Dired subdirectory."
   (dired-clipboard-tests--with-file

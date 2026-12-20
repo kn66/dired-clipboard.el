@@ -489,6 +489,49 @@ ARG, select that many files as in `dired-get-marked-files'."
                  (file-directory-p target))
         (dired-clipboard--check-merge-links (file-name-concat from name) target)))))
 
+;; Dired overwrite state
+;;
+;; `dired-create-files' binds these variables dynamically around its
+;; callbacks.  Keep access here so the file operations only need Dired's
+;; overwrite decision.
+(defvar overwrite-query)
+(defvar overwrite-backup-query)
+(defvar dired-overwrite-confirmed)
+
+(defun dired-clipboard--dired-prepare-overwrite (to overwrite &optional link)
+  "Check Dired's OVERWRITE decision and handle any backup of TO.
+Dired skips the prompt for a dangling LINK.  In that case, ask using
+the batch's overwrite answer and recheck the link before backing it up."
+  (unless (or overwrite
+              (and link
+                   (dired-query 'overwrite-query "Overwrite `%s'?" to)
+                   (equal link (file-symlink-p to))
+                   (not (file-exists-p to))))
+    (signal 'file-already-exists (list "File exists" to)))
+  (let ((dired-overwrite-confirmed t))
+    (dired-handle-overwrite to)))
+
+(defun dired-clipboard--single-file-paster (creator operation destination)
+  "Return a function of FILE and MARK sharing answers within one paste."
+  ;; Dired dynamically binds both answers per call.  Restore them before
+  ;; the query and retain them even when CREATOR signals a file error.
+  (let (answer backup)
+    (lambda (file mark)
+      (dired-create-files
+       (lambda (from to overwrite)
+         (unwind-protect
+             (funcall creator from to overwrite)
+           (setq answer overwrite-query
+                 backup overwrite-backup-query)))
+       operation (list file)
+       (lambda (from)
+         (setq overwrite-query answer
+               overwrite-backup-query backup)
+         (funcall destination from))
+       mark))))
+
+;; File operations
+
 (defun dired-clipboard--copy-with-overwrite (from to overwrite)
   "Copy FROM to TO, applying Dired's OVERWRITE decision to TO."
   (let ((directory (eq t (file-attribute-type (file-attributes from)))))
@@ -498,29 +541,16 @@ ARG, select that many files as in `dired-get-marked-files'."
         ;; `copy-directory' appends the source name to an existing directory.
         ;; Back up the actual target, never its parent.
         (progn
-          (unless overwrite
-            (signal 'file-already-exists (list "File exists" to)))
-          (dired-handle-overwrite to)
+          (dired-clipboard--dired-prepare-overwrite to overwrite)
           (when (file-directory-p to)
             (dired-clipboard--check-merge-links from to))
           (let ((dired-backup-overwrite nil))
             (dired-copy-file from (file-name-directory to) overwrite)))
       (dired-copy-file from to overwrite))))
 
-;; Dynamic bindings used by `dired-query' and `dired-handle-overwrite'.
-(defvar overwrite-query)
-(defvar overwrite-backup-query)
-(defvar dired-overwrite-confirmed)
-
 (defun dired-clipboard--replace-link (creator from to link overwrite)
   "Replace LINK at TO using CREATOR on FROM, asking if Dired skipped OVERWRITE."
-  (unless (or overwrite
-              (and (dired-query 'overwrite-query "Overwrite `%s'?" to)
-                   (equal link (file-symlink-p to))
-                   (not (file-exists-p to))))
-    (signal 'file-already-exists (list "File exists" to)))
-  (let ((dired-overwrite-confirmed t))
-    (dired-handle-overwrite to))
+  (dired-clipboard--dired-prepare-overwrite to overwrite link)
   (unwind-protect
       (progn
         (when (equal link (file-symlink-p to))
@@ -577,25 +607,6 @@ When MOVE-P is non-nil, also check for unsafe directory link moves."
         (if link
             (dired-clipboard--replace-link creator from to link overwrite)
           (funcall creator from to overwrite))))))
-
-(defun dired-clipboard--single-file-paster (creator operation destination)
-  "Return a function of FILE and MARK sharing answers within one paste."
-  ;; Dired dynamically binds both answers per call.  Restore them before
-  ;; the query and retain them even when CREATOR signals a file error.
-  (let (answer backup)
-    (lambda (file mark)
-      (dired-create-files
-       (lambda (from to overwrite)
-         (unwind-protect
-             (funcall creator from to overwrite)
-           (setq answer overwrite-query
-                 backup overwrite-backup-query)))
-       operation (list file)
-       (lambda (from)
-         (setq overwrite-query answer
-               overwrite-backup-query backup)
-         (funcall destination from))
-       mark))))
 
 ;;;###autoload
 (defun dired-clipboard-paste (&optional repeat)
