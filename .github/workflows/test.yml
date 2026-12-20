@@ -30,6 +30,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # setup-emacs bundles an installer that passes a deprecated Nix flag.
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: runner.os != 'Windows'
       - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7
         if: runner.os != 'Windows'
         with:
