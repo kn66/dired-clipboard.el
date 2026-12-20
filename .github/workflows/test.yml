@@ -55,6 +55,9 @@ jobs:
       - name: Test source
         run: emacs -Q --batch -L . -l dired-clipboard-tests.el -f ert-run-tests-batch-and-exit
       - name: Byte-compile package
-        run: emacs -Q --batch -L . -f batch-byte-compile dired-clipboard{,-common,-macos,-wayland,-windows}.el
+        run: >-
+          emacs -Q --batch -L .
+          --eval '(setq byte-compile-error-on-warn t)'
+          -f batch-byte-compile dired-clipboard{,-common,-macos,-wayland,-windows}.el
       - name: Test compiled package
         run: emacs -Q --batch -L . -l dired-clipboard-tests.el -f ert-run-tests-batch-and-exit
