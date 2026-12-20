@@ -407,14 +407,17 @@ OPERATION is either `copy' or `cut'."
 
 (defun dired-clipboard--paste-destination (file directory &optional move-p)
   "Return the paste destination for FILE in DIRECTORY.
-When MOVE-P is non-nil and FILE is already in DIRECTORY, return
-FILE unchanged so Dired skips the move."
+If FILE is already in DIRECTORY, return FILE unchanged so Dired skips
+the operation, except when copying with the `rename' policy."
   (let* ((source (directory-file-name (expand-file-name file)))
          (destination (file-name-concat directory
                                         (file-name-nondirectory source)))
          (index 1))
     (cond
-     ((and move-p (file-equal-p (file-name-directory source) directory)) file)
+     ;; Compare parents so aliases match without following the final link.
+     ((and (or move-p (not (eq dired-clipboard-existing-file-policy 'rename)))
+           (file-equal-p (file-name-directory source) directory))
+      file)
      ((eq dired-clipboard-existing-file-policy 'rename)
       (while (dired-clipboard--entry-exists-p destination)
         (setq destination (file-name-concat
@@ -533,6 +536,22 @@ ARG, select that many files as in `dired-get-marked-files'."
   (and (eq system-type 'windows-nt)
        (= emacs-major-version 30) (= emacs-minor-version 1)))
 
+(defun dired-clipboard--validate-paste (files target move-p)
+  "Check FILES before copying or moving them into TARGET.
+When MOVE-P is non-nil, also check for unsafe directory link moves."
+  (let ((unsafe-links (and move-p
+                           (dired-clipboard--unsafe-directory-link-rename-p))))
+    (dolist (file files)
+      (let ((path (directory-file-name file)))
+        (when (file-directory-p path)
+          (if (file-symlink-p path)
+              (when (and unsafe-links
+                         (not (file-equal-p (file-name-directory path) target)))
+                (user-error "Emacs 30.1 on Windows cannot safely move directory link `%s'" path))
+            (when (file-in-directory-p target path)
+              (user-error "Cannot %s `%s' into itself or a subdirectory"
+                          (if move-p "move" "copy") path))))))))
+
 (defun dired-clipboard--file-creator (move-p)
   "Return a Dired file creator that moves files if MOVE-P, otherwise copies."
   (let ((creator
@@ -615,13 +634,7 @@ Use this only after intentionally cutting those paths again."
         (user-error "Already moved.  Use C-u C-y if you cut these paths again")))
     (unless files
       (user-error "Clipboard does not contain pasteable files or directories"))
-    ;; Check the whole batch before Dired moves or backs up any entry.
-    (when (and move-p (dired-clipboard--unsafe-directory-link-rename-p))
-      (dolist (file files)
-        (let ((path (directory-file-name file)))
-          (when (and (file-symlink-p path) (file-directory-p path)
-                     (not (file-equal-p (file-name-directory path) target)))
-            (user-error "Emacs 30.1 on Windows cannot safely move directory link `%s'" path)))))
+    (dired-clipboard--validate-paste files target move-p)
     (save-excursion
       (let* ((marks (when (eq marker t)
                       (mapcar #'dired-clipboard--source-mark files)))

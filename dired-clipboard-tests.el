@@ -1209,6 +1209,46 @@
       (dired-clipboard-paste)
       (should (file-regular-p (file-name-concat dir "~"))))))
 
+(ert-deftest dired-clipboard-copy-through-directory-symlink ()
+  "Never back up the source when a directory alias hides a self-copy."
+  (dired-clipboard-tests--with-file
+    (let ((dired-backup-overwrite 'always)
+          (backup-directory-alist nil)
+          (version-control 'never))
+      (dired-clipboard-tests--symlink dir (file-name-concat dir "alias"))
+      (kill-new (file-name-concat dir "alias/example.txt"))
+      (dolist (dired-clipboard-existing-file-policy '(ask error))
+        (cl-letf (((symbol-function 'dired-query) (lambda (&rest _) t)))
+          (dired-clipboard-paste))
+        (should (file-exists-p file))
+        (should-not (file-exists-p (make-backup-file-name file))))
+      (dired-clipboard-paste)
+      (should (file-exists-p (file-name-concat dir "example copy.txt"))))))
+
+(ert-deftest dired-clipboard-paste-into-descendant ()
+  "Reject the entire batch before changing a file or backing up a target."
+  (dired-clipboard-tests--with-file
+    (let* ((source (file-name-concat dir "src"))
+           (target (file-name-concat source "sub"))
+           (existing (file-name-concat target "src"))
+           (dired-clipboard-existing-file-policy 'ask)
+           (dired-backup-overwrite 'always)
+           (backup-directory-alist nil)
+           (version-control 'never))
+      (make-directory target t)
+      (write-region "old" nil existing)
+      (with-current-buffer (dired-noselect target)
+        (unwind-protect
+            (cl-letf (((symbol-function 'dired-query) (lambda (&rest _) t)))
+              (dolist (operation '(cut copy))
+                (dired-clipboard--copy-files (list file source) operation)
+                (should-error (dired-clipboard-paste) :type 'user-error)
+                (should (file-exists-p file))
+                (should-not (file-exists-p (file-name-concat target "example.txt")))
+                (should (file-regular-p existing))
+                (should-not (file-exists-p (make-backup-file-name existing)))))
+          (kill-buffer))))))
+
 (ert-deftest dired-clipboard-cut-through-directory-symlink ()
   "Leave a cut file in place when its directory has a second name."
   (dired-clipboard-tests--with-file

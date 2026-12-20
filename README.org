@@ -113,6 +113,11 @@ Dangling symbolic links count as existing entries. You can copy or move
 the link itself, and the default naming policy preserves an existing link
 at the destination.
 
+If a paste would copy or move a directory into itself or one of its
+subdirectories, Dired stops before changing any files in the batch.
+With the ~ask~ policy, Dired skips copies onto the same entry, even
+when a symbolic link gives the parent directory a different name.
+
 With ~dired-clipboard-existing-file-policy~ set to ~ask~, confirming
 an overwrite replaces the destination link itself. Its target stays
 unchanged. When merging directories, Dired skips the directory copy if
